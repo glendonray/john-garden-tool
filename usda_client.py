@@ -18,8 +18,17 @@ from typing import Any, Dict, List, Optional
 class USDAClient:
     """Thin HTTP client for the USDA PLANTS Services API."""
 
-    def __init__(self, base_url: str = "https://plantsservices.sc.egov.usda.gov/api/", timeout: int = 25):
+    # Canonical host for the USDA image library (plants.usda.gov 301s here).
+    IMAGE_LIBRARY_URL = "https://plants.sc.egov.usda.gov/ImageLibrary"
+
+    def __init__(
+        self,
+        base_url: str = "https://plantsservices.sc.egov.usda.gov/api/",
+        image_library_url: Optional[str] = None,
+        timeout: int = 25,
+    ):
         self.base_url = base_url.rstrip("/") + "/"
+        self.image_library_url = (image_library_url or self.IMAGE_LIBRARY_URL).rstrip("/")
         self.timeout = timeout
         self._headers = {
             "Accept": "application/json",
@@ -67,6 +76,33 @@ class USDAClient:
 
     def characteristics(self, plant_id: int) -> List[Dict[str, Any]]:
         return self.get(f"PlantCharacteristics/{plant_id}") or []
+
+    def plant_images(self, plant_id: int) -> List[Dict[str, Any]]:
+        """Return the image gallery for a plant (by its numeric catalog id).
+
+        Each record carries standard/thumbnail/large/original ImageLibrary paths
+        plus attribution (photographer, institution, copyright, location, date).
+        """
+        return self.get(f"PlantImages?plantId={plant_id}") or []
+
+    def image_url(self, path: Optional[str], size: Optional[str] = None) -> Optional[str]:
+        """Resolve a USDA ImageLibrary path or filename to an absolute URL.
+
+        Accepts either a full API path (e.g. '/ImageLibrary/standard/acsa3_002_svp.jpg',
+        in which case 'size' is ignored) or a bare filename (e.g. 'acsa3_002_svp.jpg')
+        plus an explicit size ('thumbnail', 'standard', 'large', or 'original').
+        """
+        if not path:
+            return None
+        path = str(path).strip()
+        if path.startswith("http://") or path.startswith("https://"):
+            return path
+        path = path.lstrip("/")
+        if path.startswith("ImageLibrary/"):
+            path = path[len("ImageLibrary/"):]
+        elif size:
+            path = f"{size}/{path}"
+        return f"{self.image_library_url}/{path}"
 
     def state_list(self) -> List[Dict[str, Any]]:
         data = self.get("StateSearch")

@@ -30,7 +30,10 @@ with open(CONFIG_PATH, "r", encoding="utf-8") as f:
 HOST = CONFIG["server"]["host"]
 PORT = int(CONFIG["server"]["port"])
 
-client = USDAClient(CONFIG["usda_api"]["base_url"])
+client = USDAClient(
+    CONFIG["usda_api"]["base_url"],
+    image_library_url=CONFIG["usda_api"]["image_library_url"],
+)
 engine = PlantEngine(client, CONFIG["locale"])
 
 # Warm the catalog at startup (loads/caches the 2186-plant catalog).

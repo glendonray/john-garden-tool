@@ -155,12 +155,32 @@ input[type="text"]:focus, select:focus {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px 18px;
+  padding: 12px;
   cursor: pointer;
   transition: box-shadow 0.15s, border-color 0.15s;
   box-shadow: var(--shadow);
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
 }
 .plant-card:hover { border-color: var(--green-500); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); }
+
+.plant-card .thumb {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  background: var(--green-100);
+}
+.plant-card .thumb-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.6rem;
+}
+.plant-card-body { min-width: 0; }
 
 .plant-card h3 { margin: 0 0 2px; font-size: 1.05rem; color: var(--green-900); }
 .plant-card .sci { font-style: italic; color: var(--muted); font-size: 0.88rem; }
@@ -215,6 +235,39 @@ input[type="text"]:focus, select:focus {
 .modal h2 { margin: 0 0 2px; color: var(--green-900); }
 .modal .sci { font-style: italic; color: var(--muted); margin: 0 0 12px; }
 .modal .meta { margin-bottom: 18px; }
+
+.detail-hero {
+  width: 100%;
+  max-height: 320px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.gallery-item {
+  display: block;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  aspect-ratio: 1 / 1;
+}
+.gallery-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.15s;
+}
+.gallery-item:hover img { transform: scale(1.05); }
+
+.photo-credit { font-size: 0.78rem; color: var(--muted); margin: 4px 0 0; }
 
 .dp-grid {
   display: grid;

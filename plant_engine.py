@@ -249,6 +249,7 @@ class Plant:
         self._profile: Optional[Dict[str, Any]] = None
         self._characteristics: Optional[List[Dict[str, Any]]] = None
         self._char_map: Optional[Dict[str, str]] = None
+        self._images: Optional[List[Dict[str, Any]]] = None
 
     # ---- lazy loaders (with disk cache) ----
 
@@ -300,6 +301,18 @@ class Plant:
             for c in self._characteristics
         }
 
+    def load_images(self, client: USDAClient) -> None:
+        if self._images is not None:
+            return
+        cached = self._read_cache("images")
+        if cached is not None:
+            self._images = cached
+            return
+        self._images = client.plant_images(self.id) or []
+        if not isinstance(self._images, list):
+            self._images = []
+        self._write_cache("images", self._images)
+
     # ---- derived accessors (all safe if not loaded) ----
 
     @property
@@ -319,6 +332,33 @@ class Plant:
     @property
     def durations(self) -> List[str]:
         return (self._profile or {}).get("Durations") or []
+
+    def profile_image_url(self, client: USDAClient) -> Optional[str]:
+        """Absolute URL for the plant's standard-size profile photo (if any)."""
+        filename = (self._profile or {}).get("ProfileImageFilename")
+        return client.image_url(filename, size="standard") if filename else None
+
+    def images(self, client: USDAClient) -> List[Dict[str, Any]]:
+        """Normalized image gallery with absolute URLs + attribution."""
+        if self._images is None:
+            self.load_images(client)
+        out: List[Dict[str, Any]] = []
+        for img in self._images or []:
+            out.append({
+                "image_id": img.get("ImageID"),
+                "title": img.get("Title"),
+                "photographer": img.get("CommonName"),
+                "copyright": bool(img.get("Copyright")),
+                "institution": img.get("InstitutionName"),
+                "provided_by": img.get("ProvidedBy"),
+                "location": img.get("ImageLocation"),
+                "date": img.get("ImageCreationDate"),
+                "url": client.image_url(img.get("StandardSizeImageLibraryPath")),
+                "thumbnail_url": client.image_url(img.get("ThumbnailSizeImageLibraryPath")),
+                "large_url": client.image_url(img.get("LargeSizeImageLibraryPath")),
+                "original_url": client.image_url(img.get("OriginalSizeImageLibraryPath")),
+            })
+        return out
 
     def char(self, name: str) -> Optional[str]:
         """Get a characteristic value by its USDA name."""
@@ -349,6 +389,8 @@ class Plant:
             out["is_native"] = self.is_native_to_usa
             out["growth_habits"] = self.growth_habits
             out["durations"] = self.durations
+            if client is not None:
+                out["profile_image_url"] = self.profile_image_url(client)
         return out
 
     def to_detail(self, client: USDAClient) -> Dict[str, Any]:
@@ -359,6 +401,8 @@ class Plant:
         out["is_native"] = self.is_native_to_usa
         out["growth_habits"] = self.growth_habits
         out["durations"] = self.durations
+        out["profile_image_url"] = self.profile_image_url(client)
+        out["images"] = self.images(client)
         out["data_points"] = self.data_points(client)
         out["all_characteristics"] = {
             c["PlantCharacteristicName"]: c["PlantCharacteristicValue"]
@@ -539,7 +583,7 @@ class PlantEngine:
             self.load_catalog()
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
-        todo = [p for p in self.plants if p._profile is None or p._char_map is None]
+        todo = [p for p in self.plants if p._profile is None or p._char_map is None or p._images is None]
         if not todo:
             print("All data already cached.", file=sys.stderr)
             return
@@ -549,6 +593,7 @@ class PlantEngine:
         def fetch(plant: Plant):
             plant.load_profile(self.client)
             plant.load_characteristics(self.client)
+            plant.load_images(self.client)
             return plant
 
         with ThreadPoolExecutor(max_workers=workers) as ex:

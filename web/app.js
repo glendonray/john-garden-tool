@@ -133,11 +133,17 @@ function renderResults(plants, total) {
       if (p.family) tags.push(`<span class="tag family">${escapeHtml(p.family)}</span>`);
       if (p.is_native) tags.push(`<span class="tag native">Native</span>`);
       (p.growth_habits || []).forEach((h) => tags.push(`<span class="tag">${escapeHtml(h)}</span>`));
+      const thumb = p.profile_image_url
+        ? `<img class="thumb" src="${escapeHtml(p.profile_image_url)}" alt="" loading="lazy">`
+        : `<div class="thumb thumb-placeholder">🌱</div>`;
       return `
         <li class="plant-card" data-symbol="${escapeHtml(p.symbol)}">
-          <h3>${escapeHtml(p.common_name || p.scientific_name)}</h3>
-          <div class="sci">${escapeHtml(p.scientific_name)}</div>
-          <div class="meta">${tags.join("")}</div>
+          ${thumb}
+          <div class="plant-card-body">
+            <h3>${escapeHtml(p.common_name || p.scientific_name)}</h3>
+            <div class="sci">${escapeHtml(p.scientific_name)}</div>
+            <div class="meta">${tags.join("")}</div>
+          </div>
         </li>`;
     })
     .join("");
@@ -172,13 +178,33 @@ function renderDetail(p) {
     )
     .join("");
 
+  const hero = p.profile_image_url
+    ? `<img class="detail-hero" src="${escapeHtml(p.profile_image_url)}" alt="${escapeHtml(p.common_name || p.scientific_name)}">`
+    : "";
+
+  const galleryItems = (p.images || [])
+    .filter((i) => i.thumbnail_url)
+    .map(
+      (i) =>
+        `<a class="gallery-item" href="${escapeHtml(i.large_url || i.url || i.thumbnail_url)}" target="_blank" rel="noopener"` +
+        ` title="${escapeHtml([i.photographer, i.location].filter(Boolean).join(" · "))}">` +
+        `<img src="${escapeHtml(i.thumbnail_url)}" alt="${escapeHtml(i.title || p.common_name || p.scientific_name)}" loading="lazy"></a>`
+    )
+    .join("");
+  const gallery = galleryItems
+    ? `<div class="section-head">Photos (${(p.images || []).filter((i) => i.thumbnail_url).length})</div><div class="gallery">${galleryItems}</div><p class="photo-credit">Photos from the USDA PLANTS Database image library. Credit: USDA PLANTS and individual photographers.</p>`
+    : "";
+
   return `
     <h2>${escapeHtml(p.common_name || p.scientific_name)}</h2>
     <p class="sci">${escapeHtml(p.scientific_name)}</p>
     <div class="meta">${tags.join("")}</div>
+    ${hero}
 
     <div class="section-head">Growing conditions & care data</div>
     ${dpCards ? `<div class="dp-grid">${dpCards}</div>` : "<p>No detailed data points available.</p>"}
+
+    ${gallery}
 
     <div class="section-head">Use the API</div>
     <div class="api-hint">GET /api/plants/${escapeHtml(p.symbol)}<br>→ returns .data_points (temperature, moisture, sunlight, seasonality)</div>

@@ -27,6 +27,10 @@ CACHE_DIR = os.path.join(HERE, "data", "cache")
 OUT_DIR = os.path.join(HERE, "docs", "data")
 CONFIG_PATH = os.path.join(HERE, "config.json")
 
+with open(CONFIG_PATH, "r", encoding="utf-8") as _f:
+    _CONFIG = json.load(_f)
+IMAGE_LIBRARY_URL = _CONFIG["usda_api"]["image_library_url"].rstrip("/")
+
 
 def _strip_html(value):
     if not value:
@@ -55,7 +59,8 @@ def _build_plants() -> list:
             "image_count": item.get("imageCount") or 0,
         }
 
-        # Profile (native status, growth habits, durations)
+        # Profile (native status, growth habits, durations, profile image)
+        record["profile_image_url"] = None
         prof_path = os.path.join(CACHE_DIR, "profile", f"{symbol}.json")
         if os.path.exists(prof_path):
             prof = _load(prof_path)
@@ -64,6 +69,9 @@ def _build_plants() -> list:
             record["is_native"] = bool(record["native_status"])
             record["growth_habits"] = prof.get("GrowthHabits") or []
             record["durations"] = prof.get("Durations") or []
+            filename = prof.get("ProfileImageFilename")
+            if filename:
+                record["profile_image_url"] = f"{IMAGE_LIBRARY_URL}/standard/{filename}"
         else:
             record["native_status"] = []
             record["is_native"] = False
@@ -105,8 +113,7 @@ def _build_facets(plants: list) -> dict:
 
 
 def _build_locale() -> dict:
-    config = _load(CONFIG_PATH)
-    return config["locale"]
+    return _CONFIG["locale"]
 
 
 def main():

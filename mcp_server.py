@@ -58,7 +58,10 @@ INITIAL_INSTRUCTIONS = (
 ).format(label=LOCALE.get("label", "the property"), zone=LOCALE.get("usda_zone", "5b/6a"),
          low=WINTER_LOW_F, ffd=FROST_FREE_DAYS)
 
-client = USDAClient(CONFIG["usda_api"]["base_url"])
+client = USDAClient(
+    CONFIG["usda_api"]["base_url"],
+    image_library_url=CONFIG["usda_api"]["image_library_url"],
+)
 engine = PlantEngine(client, LOCALE)
 
 
@@ -239,7 +242,9 @@ TOOLS: List[Dict[str, Any]] = [
             "Get the full profile and growing-condition data points for one plant "
             "by its USDA symbol (e.g. 'ACSA3' for sugar maple). Returns moisture, "
             "sunlight, temperature, soil pH, fertility, growth rate, bloom period, "
-            "and seasonal care data. Use the symbol from search_plants results."
+            "seasonal care data, and an 'images' array (thumbnail/standard/large/"
+            "original URLs with photographer attribution). Use the symbol from "
+            "search_plants results."
         ),
         "inputSchema": {
             "type": "object",
