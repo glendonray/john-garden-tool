@@ -162,7 +162,7 @@ function renderDetail(p) {
   if (p.family) tags.push(`<span class="tag family">${escapeHtml(p.family)}</span>`);
   if (p.is_native) tags.push(`<span class="tag native">Native to USA</span>`);
   (p.growth_habits || []).forEach((h) => tags.push(`<span class="tag">${escapeHtml(h)}</span>`));
-  (p.durations || []).forEach((d) => tags.push(`<span class="tag">${escapeHtml(d)}</span>`));
+  (p.durations || []).forEach((d) => tags.push(`<span class="tag duration">${escapeHtml(d)}</span>`));
 
   const dpCards = Object.entries(DP_LABELS)
     .filter(([k]) => dp[k] !== undefined && dp[k] !== null && dp[k] !== "")

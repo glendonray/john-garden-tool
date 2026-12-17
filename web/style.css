@@ -13,12 +13,22 @@
   --green-950: hsl(150 52% 10%);
 
   /* Semantic tokens (green-tinted neutrals) */
-  --bg:      hsl(150 35% 97%);
-  --card:    hsl(150 40% 99%);
+  --bg:      hsl(150 42% 93%);
+  --card:    hsl(150 48% 96%);
   --text:    hsl(150 14% 16%);
   --muted:   hsl(150 10% 42%);
   --border:  hsl(150 16% 86%);
   --accent:  hsl(150 55% 42%);
+
+  /* Warm accent palette (reds, oranges, yellows, pinks) — used for tags */
+  --red-600:    hsl(5 62% 44%);
+  --red-100:    hsl(5 78% 93%);
+  --orange-600: hsl(28 78% 43%);
+  --orange-100: hsl(28 88% 92%);
+  --yellow-700: hsl(42 78% 34%);
+  --yellow-100: hsl(45 92% 90%);
+  --pink-600:   hsl(330 65% 45%);
+  --pink-100:   hsl(330 82% 93%);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   --radius: 10px;
 }
@@ -160,12 +170,13 @@ input[type="text"]:focus, select:focus {
   font-size: 0.72rem;
   padding: 3px 9px;
   border-radius: 999px;
-  background: var(--green-100);
-  color: var(--green-700);
+  background: var(--orange-100);
+  color: var(--orange-600);
   font-weight: 600;
 }
-.tag.native { background: var(--green-200); color: var(--green-900); }
-.tag.family { background: var(--green-50); color: var(--muted); }
+.tag.native { background: var(--red-100); color: var(--red-600); }
+.tag.family { background: var(--yellow-100); color: var(--yellow-700); }
+.tag.duration { background: var(--pink-100); color: var(--pink-600); }
 
 /* Modal */
 .modal-backdrop {
