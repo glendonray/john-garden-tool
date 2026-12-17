@@ -78,6 +78,13 @@ python3 app.py --prefetch     # (once) downloads & caches plant data
 python3 generate_static.py    # writes trimmed JSON into docs/data/
 ```
 
+Or use the one-command helper (recommended):
+
+```bash
+./deploy.sh            # ensure cache + regenerate bundle
+./deploy.sh --commit   # …and also create a git commit
+```
+
 ### 2. Enable GitHub Pages
 
 In the repo, go to **Settings → Pages** and set **Source** to
@@ -138,6 +145,7 @@ app.py              # HTTP server + REST API (stdlib only)
 usda_client.py      # USDA API client (stdlib only)
 plant_engine.py     # data model + search/filter/sort engine
 generate_static.py  # builds the static data bundle for GitHub Pages
+deploy.sh           # one-command refresh: cache → bundle → (optional) commit
 config.json         # locale + server configuration
 web/                # local (server-powered) browser UI
   index.html
