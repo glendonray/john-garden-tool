@@ -189,6 +189,7 @@ function renderResults(plants, total) {
       if (p.family) tags.push(`<span class="tag family">${escapeHtml(p.family)}</span>`);
       if (p.is_native) tags.push(`<span class="tag native">Native</span>`);
       (p.growth_habits || []).forEach((h) => tags.push(`<span class="tag">${escapeHtml(h)}</span>`));
+      (p.durations || []).forEach((d) => tags.push(`<span class="tag duration">${escapeHtml(d)}</span>`));
       const thumb = p.profile_image_url
         ? `<img class="thumb" src="${escapeHtml(p.profile_image_url)}" alt="" loading="lazy">`
         : `<div class="thumb thumb-placeholder">🌱</div>`;
