@@ -184,12 +184,13 @@ class Handler(BaseHTTPRequestHandler):
         })
 
     def _handle_datapoint_reference(self):
-        from plant_engine import DATA_POINT_KEYS
+        from plant_engine import DATA_POINT_KEYS, DATA_POINT_GUIDE
         return _json({
             "description": "Curated growing-condition data points available for every plant.",
             "data_points": {
                 k: v for k, v in DATA_POINT_KEYS.items()
             },
+            "guide": DATA_POINT_GUIDE,
             "example": "/api/plants/ACSA3 -> .data_points",
         })
 

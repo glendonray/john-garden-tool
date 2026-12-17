@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 from html import unescape
 from typing import Any, Dict, List, Optional
@@ -56,6 +57,181 @@ DATA_POINT_KEYS = {
     "flower_color": "Flower Color",
     "foliage_color": "Foliage Color",
     "lifespan": "Lifespan",
+}
+
+
+# Machine-readable guide for each data point: what it means, its possible
+# values, and how an agent should use it for planting vs. ongoing care advice.
+# Consumed by the MCP server (list_data_points) and the REST reference endpoint.
+DATA_POINT_GUIDE = {
+    "temperature_min_f": {
+        "usda_name": "Temperature, Minimum (°F)",
+        "meaning": "Coldest winter temperature the plant can survive.",
+        "values": "degrees Fahrenheit (lower = hardier)",
+        "planting_use": "Compare to this garden's winter low of -15°F (zone 5b/6a). A plant survives here if its value <= -15.",
+        "care_use": "Winter hardiness — no special winter protection is needed if the value is <= -15°F.",
+    },
+    "frost_free_days_min": {
+        "usda_name": "Frost Free Days, Minimum",
+        "meaning": "Minimum frost-free days the plant needs to grow/mature.",
+        "values": "days",
+        "planting_use": "Compare to Hillsdale County's ~140-160 frost-free days per year.",
+        "care_use": "Season length — plants needing more frost-free days may need to be started indoors early.",
+    },
+    "precipitation_min_in": {
+        "usda_name": "Precipitation, Minimum",
+        "meaning": "Low end of the annual precipitation range the plant prefers.",
+        "values": "inches/year",
+        "planting_use": "Compare to this garden's ~34 inches of annual precipitation.",
+        "care_use": "If the garden is drier than this, plan supplemental watering.",
+    },
+    "precipitation_max_in": {
+        "usda_name": "Precipitation, Maximum",
+        "meaning": "High end of the annual precipitation range the plant prefers.",
+        "values": "inches/year",
+        "planting_use": "Compare to this garden's ~34 inches of annual precipitation.",
+        "care_use": "If the garden is wetter than this, ensure good drainage.",
+    },
+    "moisture_use": {
+        "usda_name": "Moisture Use",
+        "meaning": "How much water the plant needs.",
+        "values": "Low / Medium / High",
+        "planting_use": "Match to the site's wetness and the owner's willingness to water.",
+        "care_use": "Watering schedule: Low = water sparingly once established; Medium = regular water; High = keep soil consistently moist.",
+    },
+    "drought_tolerance": {
+        "usda_name": "Drought Tolerance",
+        "meaning": "How well the plant withstands dry spells.",
+        "values": "None / Low / Medium / High",
+        "planting_use": "Prefer High for low-maintenance or dry sites.",
+        "care_use": "Higher = more forgiving if a watering is missed; lower = keep on a watering schedule.",
+    },
+    "shade_tolerance": {
+        "usda_name": "Shade Tolerance",
+        "meaning": "How much shade the plant can handle.",
+        "values": "Intolerant / Intermediate / Tolerant",
+        "planting_use": "Intolerant = full sun; Intermediate = part shade; Tolerant = full shade is OK.",
+        "care_use": "Sun placement — put full-sun (Intolerant) plants where they get 6+ hours of sun.",
+    },
+    "ph_min": {
+        "usda_name": "pH, Minimum",
+        "meaning": "Lowest soil pH the plant tolerates.",
+        "values": "pH units (7 = neutral, below = acidic)",
+        "planting_use": "Match to the site's soil pH; this garden is mostly loam/clay loam.",
+        "care_use": "If soil is more acidic than this, raise pH with lime.",
+    },
+    "ph_max": {
+        "usda_name": "pH, Maximum",
+        "meaning": "Highest soil pH the plant tolerates.",
+        "values": "pH units (7 = neutral, above = alkaline)",
+        "planting_use": "Match to the site's soil pH.",
+        "care_use": "If soil is more alkaline than this, lower pH with sulfur or compost.",
+    },
+    "salinity_tolerance": {
+        "usda_name": "Salinity Tolerance",
+        "meaning": "Tolerance of salty soil (e.g., near roads or ice-melt runoff).",
+        "values": "None / Low / Medium / High",
+        "planting_use": "Prefer tolerant plants near driveways/roads.",
+        "care_use": "Avoid salt-sensitive plants near de-icing salt.",
+    },
+    "fire_tolerance": {
+        "usda_name": "Fire Tolerance",
+        "meaning": "Tolerance of fire; rarely relevant for a home garden.",
+        "values": "None / Low / Medium / High",
+        "planting_use": "Not usually needed for home planting decisions.",
+        "care_use": "Not usually needed for routine care.",
+    },
+    "fertility_requirement": {
+        "usda_name": "Fertility Requirement",
+        "meaning": "How nutrient-rich the soil should be.",
+        "values": "Low / Medium / High",
+        "planting_use": "Low = poor soil is fine; High = amend with compost/fertilizer.",
+        "care_use": "Fertilizing: High = feed annually with compost or balanced fertilizer; Low = little/no feeding needed.",
+    },
+    "caCO3_tolerance": {
+        "usda_name": "CaCO3 Tolerance",
+        "meaning": "Tolerance of calcium carbonate (lime/alkaline) soils.",
+        "values": "None / Low / Medium / High",
+        "planting_use": "Relevant if the soil is known to be alkaline.",
+        "care_use": "Low tolerance = avoid liming near this plant.",
+    },
+    "anaerobic_tolerance": {
+        "usda_name": "Anaerobic Tolerance",
+        "meaning": "Tolerance of waterlogged / poorly drained soil.",
+        "values": "None / Low / Medium / High",
+        "planting_use": "High = OK for wet spots; Low = needs well-drained soil.",
+        "care_use": "Drainage — for Low-tolerance plants, amend soil or use raised beds in wet areas.",
+    },
+    "cold_stratification_required": {
+        "usda_name": "Cold Stratification Required",
+        "meaning": "Whether seeds need a cold, moist period to germinate.",
+        "values": "Yes / No",
+        "planting_use": "If Yes, sow outdoors in fall or cold-stratify before spring sowing.",
+        "care_use": "Seed starting — chill seeds in a moist medium in the fridge for the required period before sowing.",
+    },
+    "growth_rate": {
+        "usda_name": "Growth Rate",
+        "meaning": "How fast the plant grows.",
+        "values": "Slow / Moderate / Rapid",
+        "planting_use": "Rapid = quick cover/privacy; Slow = patient establishment.",
+        "care_use": "Pruning/expectations — Rapid growers may need more frequent pruning; Slow growers need patience.",
+    },
+    "height_mature_ft": {
+        "usda_name": "Height, Mature (feet)",
+        "meaning": "Mature height.",
+        "values": "feet",
+        "planting_use": "Use for spacing and placement (don't plant tall species under power lines or in front of windows).",
+        "care_use": "Spacing/pruning — plan space for the mature size to avoid over-pruning later.",
+    },
+    "active_growth_period": {
+        "usda_name": "Active Growth Period",
+        "meaning": "Season(s) when the plant actively grows.",
+        "values": "Spring / Summer / Fall (or combinations)",
+        "planting_use": "Informational — tells you when it will put on growth.",
+        "care_use": "Seasonal timing — fertilize and prune during the active growth period.",
+    },
+    "bloom_period": {
+        "usda_name": "Bloom Period",
+        "meaning": "Season(s) when the plant flowers.",
+        "values": "e.g., Spring, Summer, Fall",
+        "planting_use": "Plan for season-long color by mixing bloom periods.",
+        "care_use": "Deadhead after bloom to encourage rebloom; prune right after flowering for spring bloomers.",
+    },
+    "fruit_seed_period_begin": {
+        "usda_name": "Fruit/Seed Period Begin",
+        "meaning": "When fruit/seed production begins.",
+        "values": "e.g., Spring, Summer, Fall",
+        "planting_use": "Informational.",
+        "care_use": "Harvest/seed-collection timing — begin checking for ripe fruit or seed.",
+    },
+    "fruit_seed_period_end": {
+        "usda_name": "Fruit/Seed Period End",
+        "meaning": "When fruit/seed production ends.",
+        "values": "e.g., Summer, Fall",
+        "planting_use": "Informational.",
+        "care_use": "Cleanup/seed-saving timing — collect seed and clean up spent fruit by this time.",
+    },
+    "flower_color": {
+        "usda_name": "Flower Color",
+        "meaning": "Flower color (appearance).",
+        "values": "color name(s)",
+        "planting_use": "Use for aesthetic/design decisions.",
+        "care_use": "Not directly care-related.",
+    },
+    "foliage_color": {
+        "usda_name": "Foliage Color",
+        "meaning": "Foliage color (appearance).",
+        "values": "color name(s)",
+        "planting_use": "Use for aesthetic/design decisions.",
+        "care_use": "Not directly care-related.",
+    },
+    "lifespan": {
+        "usda_name": "Lifespan",
+        "meaning": "Typical plant lifespan.",
+        "values": "Short / Moderate / Long",
+        "planting_use": "Short = plan to reseed/replace; Long = long-term planting.",
+        "care_use": "Long-term planning — know whether to treat it as a permanent or replaceable planting.",
+    },
 }
 
 
@@ -239,7 +415,7 @@ class PlantEngine:
         """If any plant lacks cached characteristics, prefetch them (one-time)."""
         missing = [p for p in self.plants if p._char_map is None]
         if missing:
-            print(f"Building characteristics cache for {len(missing)} plants (one-time)...")
+            print(f"Building characteristics cache for {len(missing)} plants (one-time)...", file=sys.stderr)
             self.prefetch_all(workers=16)
 
     def query(
@@ -365,7 +541,7 @@ class PlantEngine:
 
         todo = [p for p in self.plants if p._profile is None or p._char_map is None]
         if not todo:
-            print("All data already cached.")
+            print("All data already cached.", file=sys.stderr)
             return
         total = len(self.plants)
         done = 0
@@ -380,5 +556,5 @@ class PlantEngine:
             for fut in as_completed(futures):
                 done += 1
                 if progress and done % 100 == 0:
-                    print(f"  prefetched {done}/{total} plants...")
-        print(f"Prefetch complete: {total} plants cached.")
+                    print(f"  prefetched {done}/{total} plants...", file=sys.stderr)
+        print(f"Prefetch complete: {total} plants cached.", file=sys.stderr)

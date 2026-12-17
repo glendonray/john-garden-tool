@@ -138,12 +138,37 @@ curl "http://127.0.0.1:8000/api/plants/ACSA3"
 The `data_points` object (e.g. `temperature_min_f`, `shade_tolerance`,
 `bloom_period`) is the programmatic interface for tool-calling specific values.
 
+## AI agents (MCP)
+
+The tool can also be connected directly to AI agents (Claude Desktop, Cursor,
+Codex, etc.) via the **Model Context Protocol**, so John can ask an agent
+*“what should I plant”* and *“how do I care for X”* and get answers grounded in
+his property and the plant data.
+
+- **`mcp_server.py`** — a zero-dependency MCP server (stdio, stdlib only) that
+  exposes four tools: `garden_info`, `search_plants`, `get_plant`, and
+  `list_data_points`.
+- **`AGENTS.md`** — the agent instructions/context: property facts (zone 5b/6a,
+  -15°F winter low, ~140–160 frost-free days), the workflow for planting
+  recommendations, and how to turn data points into care & maintenance advice.
+- **`mcp/README.md`** — how to run it and connect it to Claude Desktop, Cursor,
+  and other MCP clients (with config snippets).
+
+```bash
+python3 mcp_server.py --prefetch   # one-time: cache all data (instant answers)
+python3 mcp_server.py              # then point an MCP client at this script
+```
+
 ## Project layout
 
 ```
 app.py              # HTTP server + REST API (stdlib only)
+mcp_server.py       # MCP server for AI agents (stdlib only, stdio)
+AGENTS.md           # agent instructions/context (planting + care guidance)
+mcp/                # MCP connection docs & config examples
+  README.md
 usda_client.py      # USDA API client (stdlib only)
-plant_engine.py     # data model + search/filter/sort engine
+plant_engine.py     # data model + search/filter/sort engine + data-point guide
 generate_static.py  # builds the static data bundle for GitHub Pages
 deploy.sh           # one-command refresh: cache → bundle → (optional) commit
 config.json         # locale + server configuration
