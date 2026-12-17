@@ -43,6 +43,10 @@
   --radius: 10px;
 }
 
+/* Manual theme override — data-theme on <html> forces light-dark() resolution. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
 * { box-sizing: border-box; }
 
 body {
@@ -386,6 +390,38 @@ input[type="text"]:focus, select:focus {
   margin-top: 32px;
 }
 .footer a { color: var(--green-700); }
+
+/* Theme toggle (System / Light / Dark) */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  padding: 3px;
+}
+.theme-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0 8px 0 10px;
+}
+.theme-toggle button {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  line-height: 1;
+}
+.theme-toggle button:hover { color: var(--green-900); }
+.theme-toggle button.active { background: var(--brand-700); color: #fff; }
+.theme-toggle button:focus-visible { outline: 2px solid var(--green-500); outline-offset: 2px; }
 
 .empty { text-align: center; color: var(--muted); padding: 48px 0; }
 

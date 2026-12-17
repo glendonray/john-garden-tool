@@ -4,6 +4,39 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
+  <script>
+    (function () {
+      var KEY = "garden.theme";
+      var root = document.documentElement;
+      function current() {
+        try { return localStorage.getItem(KEY) || "system"; } catch (e) { return "system"; }
+      }
+      function apply(theme) {
+        if (theme === "system") root.removeAttribute("data-theme");
+        else root.setAttribute("data-theme", theme);
+        try { localStorage.setItem(KEY, theme); } catch (e) {}
+      }
+      apply(current());
+      document.addEventListener("DOMContentLoaded", function () {
+        var btns = document.querySelectorAll("[data-theme-choice]");
+        function sync() {
+          var active = current();
+          btns.forEach(function (b) {
+            var on = b.getAttribute("data-theme-choice") === active;
+            b.classList.toggle("active", on);
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+          });
+        }
+        btns.forEach(function (b) {
+          b.addEventListener("click", function () {
+            apply(b.getAttribute("data-theme-choice"));
+            sync();
+          });
+        });
+        sync();
+      });
+    })();
+  </script>
   <title>Garden Tool — Plants for Southern Michigan</title>
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
@@ -134,6 +167,12 @@
   </div>
 
   <footer class="footer">
+    <div class="theme-toggle" role="group" aria-label="Color theme">
+      <span class="theme-label">Theme</span>
+      <button type="button" data-theme-choice="system">System</button>
+      <button type="button" data-theme-choice="light">Light</button>
+      <button type="button" data-theme-choice="dark">Dark</button>
+    </div>
     <p>
       Data sourced from the <strong>USDA PLANTS Database</strong>
       (U.S. Department of Agriculture, Natural Resources Conservation Service) —
