@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Garden Tool — Plants for Southern Michigan</title>
   <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
 </head>
 <body>
   <header class="masthead">
@@ -104,6 +105,7 @@
         <label class="sort">
           <span>Sort by</span>
           <select id="sort_by">
+            <option value="planting_viability" selected>Planting viability (now)</option>
             <option value="common_name">Common name</option>
             <option value="scientific_name">Scientific name</option>
             <option value="family">Family</option>
@@ -111,7 +113,7 @@
           </select>
           <select id="sort_dir">
             <option value="asc">A → Z</option>
-            <option value="desc">Z → A</option>
+            <option value="desc" selected>Z → A</option>
           </select>
         </label>
       </div>

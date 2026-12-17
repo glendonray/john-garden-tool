@@ -62,7 +62,7 @@ client = USDAClient(
     CONFIG["usda_api"]["base_url"],
     image_library_url=CONFIG["usda_api"]["image_library_url"],
 )
-engine = PlantEngine(client, LOCALE)
+engine = PlantEngine(client, LOCALE, CONFIG.get("weather"))
 
 
 def _log(msg: str) -> None:
@@ -91,9 +91,12 @@ def tool_garden_info(_args: Dict[str, Any]) -> Dict[str, Any]:
             "average_last_frost": LOCALE.get("average_last_frost"),
             "average_first_frost": LOCALE.get("average_first_frost"),
         },
+        "current_weather": engine.get_weather(),
         "hint": (
             "To find plants that will survive the winter here, pass "
-            f"min_temperature_f={WINTER_LOW_F} to search_plants."
+            f"min_temperature_f={WINTER_LOW_F} to search_plants. Each plant's "
+            "'planting_viability' data point (see get_plant) scores how good a "
+            "time it is to plant it RIGHT NOW based on current weather."
         ),
     }
 
@@ -136,7 +139,7 @@ def tool_get_plant(args: Dict[str, Any]) -> Dict[str, Any]:
     plant = engine.by_symbol(symbol)
     if plant is None:
         raise ValueError(f"Plant symbol '{symbol}' not found. Use search_plants to find symbols.")
-    return plant.to_detail(client)
+    return plant.to_detail(client, viability=engine.viability_for(plant))
 
 
 def tool_list_data_points(_args: Dict[str, Any]) -> Dict[str, Any]:
@@ -242,9 +245,10 @@ TOOLS: List[Dict[str, Any]] = [
             "Get the full profile and growing-condition data points for one plant "
             "by its USDA symbol (e.g. 'ACSA3' for sugar maple). Returns moisture, "
             "sunlight, temperature, soil pH, fertility, growth rate, bloom period, "
-            "seasonal care data, and an 'images' array (thumbnail/standard/large/"
-            "original URLs with photographer attribution). Use the symbol from "
-            "search_plants results."
+            "seasonal care data, a computed 'planting_viability' score for RIGHT "
+            "NOW (based on current weather), and an 'images' array (thumbnail/"
+            "standard/large/original URLs with photographer attribution). Use the "
+            "symbol from search_plants results."
         ),
         "inputSchema": {
             "type": "object",

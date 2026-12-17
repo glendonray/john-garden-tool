@@ -77,6 +77,15 @@ Follow this workflow:
 **Growing-season rule:** the garden has ~140–160 frost-free days. Plants whose
 `frost_free_days_min` exceeds this may not mature reliably outdoors.
 
+**Planting-timing rule (current weather):** every plant's `get_plant` detail
+includes a computed `planting_viability` data point — a 0–100 score plus a
+label (`Not recommended` → `Excellent`) for *right now*. It weighs the season
+(deep winter = 0), the near-term forecast low vs the plant's cold tolerance,
+and — for annuals/biennials — whether enough frost-free days remain before the
+average first frost (~Sep 25). Read its `reasons` list before saying "plant it
+now". It's a heuristic, not a guarantee; `garden_info` also returns the current
+weather snapshot it was computed from.
+
 ## 5. Answering "ongoing care & maintenance" questions
 
 Get the plant's data with `get_plant`, then translate data points into care
@@ -93,6 +102,7 @@ advice. Use `list_data_points` for definitions. Key mappings:
 | **Starting from seed** | `cold_stratification_required`, `frost_free_days_min` | If cold stratification required, sow in fall or chill in fridge before sowing. |
 | **Winter care** | `temperature_min_f`, `lifespan` | If min temp ≤ -15°F, no special protection needed. Short lifespan → plan reseeding/replacement. |
 | **Lifespan / replacement** | `lifespan` | Short = reseed/replace; Moderate = a few years; Long = long-term planting. |
+| **"Should I plant this now?"** | `planting_viability` | Read its `score`/`label` and `reasons`. Low score because of frost → wait for warmer weather; low score because of time-to-maturity → start indoors or pick a faster-maturing variety. |
 
 Always phrase care advice as **seasonal, actionable steps** tied to the
 garden's climate (frost dates, growing season) rather than generic tips.

@@ -19,6 +19,8 @@ from html import unescape
 from typing import Any, Dict, List, Optional
 
 from usda_client import USDAClient
+from weather_client import WeatherClient
+from viability import compute_planting_viability
 
 CACHE_DIR = os.path.join(os.path.dirname(__file__), "data", "cache")
 
@@ -232,6 +234,30 @@ DATA_POINT_GUIDE = {
         "planting_use": "Short = plan to reseed/replace; Long = long-term planting.",
         "care_use": "Long-term planning — know whether to treat it as a permanent or replaceable planting.",
     },
+    "planting_viability": {
+        "usda_name": None,
+        "meaning": (
+            "A computed 0-100 score for how viable it is to plant this plant "
+            "RIGHT NOW, based on current weather and this plant's growing "
+            "conditions. Computed live (not stored in the USDA database)."
+        ),
+        "values": (
+            "An object: score (0-100), label (Not recommended / Poor / Fair / "
+            "Good / Excellent), reasons (list of strings), weather (the weather "
+            "snapshot used), and a note. Null when weather is unavailable."
+        ),
+        "planting_use": (
+            "Use the score and label to rank 'what can I plant right now'. "
+            "It weighs the season (deep winter = 0), near-term frost risk vs the "
+            "plant's cold tolerance, and — for annuals/biennials — whether enough "
+            "frost-free days remain before the average first frost to mature."
+        ),
+        "care_use": (
+            "Read the 'reasons' list for specific, actionable guidance (e.g. "
+            "'frost would damage it — wait for warmer weather', or 'may not mature "
+            "in time — start indoors or choose a faster-maturing variety')."
+        ),
+    },
 }
 
 
@@ -250,6 +276,7 @@ class Plant:
         self._characteristics: Optional[List[Dict[str, Any]]] = None
         self._char_map: Optional[Dict[str, str]] = None
         self._images: Optional[List[Dict[str, Any]]] = None
+        self._viability: Optional[Dict[str, Any]] = None
 
     # ---- lazy loaders (with disk cache) ----
 
@@ -364,13 +391,19 @@ class Plant:
         """Get a characteristic value by its USDA name."""
         return self._char_map.get(name) if self._char_map is not None else None
 
-    def data_points(self, client: USDAClient) -> Dict[str, Any]:
-        """Return the curated data-point dict used by the API."""
+    def data_points(self, client: USDAClient, viability: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Return the curated data-point dict used by the API.
+
+        `viability` is the optional computed `planting_viability` object (from
+        `PlantEngine.viability_for`). It is omitted when None (e.g. offline).
+        """
         if self._char_map is None:
             self.load_characteristics(client)
         dp: Dict[str, Any] = {}
         for key, usda_name in DATA_POINT_KEYS.items():
             dp[key] = self.char(usda_name)
+        if viability is not None:
+            dp["planting_viability"] = viability
         return dp
 
     def to_summary(self, client: Optional[USDAClient] = None, enrich: bool = False) -> Dict[str, Any]:
@@ -391,9 +424,11 @@ class Plant:
             out["durations"] = self.durations
             if client is not None:
                 out["profile_image_url"] = self.profile_image_url(client)
+        if self._viability is not None:
+            out["planting_viability"] = self._viability
         return out
 
-    def to_detail(self, client: USDAClient) -> Dict[str, Any]:
+    def to_detail(self, client: USDAClient, viability: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         self.load_profile(client)
         self.load_characteristics(client)
         out = self.to_summary(client, enrich=True)
@@ -403,7 +438,7 @@ class Plant:
         out["durations"] = self.durations
         out["profile_image_url"] = self.profile_image_url(client)
         out["images"] = self.images(client)
-        out["data_points"] = self.data_points(client)
+        out["data_points"] = self.data_points(client, viability=viability)
         out["all_characteristics"] = {
             c["PlantCharacteristicName"]: c["PlantCharacteristicValue"]
             for c in (self._characteristics or [])
@@ -419,13 +454,21 @@ class Plant:
 class PlantEngine:
     """Loads the catalog, caches to disk, and provides search/filter/sort."""
 
-    def __init__(self, client: USDAClient, locale: Dict[str, Any]):
+    def __init__(self, client: USDAClient, locale: Dict[str, Any], weather_config: Optional[Dict[str, Any]] = None):
         self.client = client
         self.locale = locale
         self.plants: List[Plant] = []
         self._by_symbol: Dict[str, Plant] = {}
         self._lock = threading.Lock()
         self._catalog_path = os.path.join(CACHE_DIR, "catalog.json")
+        weather_config = weather_config or {}
+        self.weather = WeatherClient(
+            latitude=float(locale.get("latitude") or 0),
+            longitude=float(locale.get("longitude") or 0),
+            forecast_days=int(weather_config.get("forecast_days", 10)),
+            ttl_seconds=int(weather_config.get("cache_ttl_seconds", 1800)),
+            timeout=int(weather_config.get("timeout", 8)),
+        )
 
     # ---- catalog loading + caching ----
 
@@ -453,6 +496,32 @@ class PlantEngine:
     def by_symbol(self, symbol: str) -> Optional[Plant]:
         return self._by_symbol.get(symbol)
 
+    # ---- current weather + planting viability ----
+
+    def get_weather(self) -> Optional[Dict[str, Any]]:
+        """Current weather snapshot (cached; None when offline/unavailable)."""
+        return self.weather.snapshot()
+
+    def viability_for(self, plant: Plant) -> Optional[Dict[str, Any]]:
+        """Compute the `planting_viability` data point for one plant.
+
+        Returns None when current weather is unavailable, so the data point is
+        honestly absent rather than invented.
+        """
+        weather = self.get_weather()
+        if weather is None:
+            return None
+        if plant._char_map is None:
+            plant.load_characteristics(self.client)
+        if plant._profile is None:
+            plant.load_profile(self.client)
+        return compute_planting_viability(
+            plant.data_points(self.client),
+            plant.durations,
+            weather,
+            self.locale,
+        )
+
     # ---- search / filter / sort ----
 
     def _ensure_characteristics(self) -> None:
@@ -460,7 +529,7 @@ class PlantEngine:
         missing = [p for p in self.plants if p._char_map is None]
         if missing:
             print(f"Building characteristics cache for {len(missing)} plants (one-time)...", file=sys.stderr)
-            self.prefetch_all(workers=16)
+            self.prefetch_conditions(workers=16)
 
     def query(
         self,
@@ -474,9 +543,13 @@ class PlantEngine:
         shade_tolerance: Optional[str] = None,
         sort_by: str = "common_name",
         sort_dir: str = "asc",
+        include_viability: bool = False,
     ) -> List[Plant]:
         # Characteristic filters require the full characteristics cache.
         if min_temperature_f is not None or moisture_use or shade_tolerance:
+            self._ensure_characteristics()
+        # Viability inclusion needs characteristics + profiles too.
+        if include_viability or sort_by == "planting_viability":
             self._ensure_characteristics()
 
         results = list(self.plants)
@@ -521,9 +594,24 @@ class PlantEngine:
             st = shade_tolerance.lower()
             results = [p for p in results if (self._char_for(p, "Shade Tolerance") or "").lower() == st]
 
+        if include_viability or sort_by == "planting_viability":
+            self._compute_viability(results)
+
         # Sort
         reverse = (sort_dir == "desc")
         key = sort_by or "common_name"
+
+        if key == "planting_viability":
+            # Most viable first when descending; plants without a score sort last.
+            def sort_value(p: Plant) -> Any:
+                v = p._viability
+                score = v.get("score") if isinstance(v, dict) else None
+                if score is None:
+                    return -1 if reverse else 101
+                return score
+
+            results.sort(key=sort_value, reverse=reverse)
+            return results
 
         def sort_value(p: Plant) -> Any:
             if key == "scientific_name":
@@ -558,6 +646,27 @@ class PlantEngine:
         except ValueError:
             return False
 
+    def _compute_viability(self, plants: List[Plant]) -> None:
+        """Compute + attach `planting_viability` to each plant (best-effort).
+
+        Weather is fetched once (cached). If weather is unavailable, each
+        plant's `_viability` remains None so summaries omit the data point.
+        """
+        weather = self.get_weather()
+        if weather is None:
+            return
+        for p in plants:
+            if p._char_map is None:
+                p.load_characteristics(self.client)
+            if p._profile is None:
+                p.load_profile(self.client)
+            p._viability = compute_planting_viability(
+                p.data_points(self.client),
+                p.durations,
+                weather,
+                self.locale,
+            )
+
     # ---- facet generation (for the UI's filter dropdowns) ----
 
     def unique_families(self) -> List[str]:
@@ -571,6 +680,36 @@ class PlantEngine:
         return sorted({d for d in self.client.durations() if isinstance(d, str)})
 
     # ---- bulk prefetch (download + cache all profiles & characteristics) ----
+
+    def prefetch_conditions(self, workers: int = 16, progress: bool = True) -> None:
+        """Download/cache every plant's profile + characteristics (no images).
+
+        This is the lightweight prefetch used by growing-condition filters and
+        the planting-viability sort — it avoids the (slow) image-gallery
+        download that `prefetch_all` performs.
+        """
+        if not self.plants:
+            self.load_catalog()
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        todo = [p for p in self.plants if p._profile is None or p._char_map is None]
+        if not todo:
+            return
+        total = len(self.plants)
+        done = 0
+
+        def fetch(plant: Plant):
+            plant.load_profile(self.client)
+            plant.load_characteristics(self.client)
+            return plant
+
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futures = {ex.submit(fetch, p): p for p in self.plants}
+            for fut in as_completed(futures):
+                done += 1
+                if progress and done % 100 == 0:
+                    print(f"  prefetched {done}/{total} plants...", file=sys.stderr)
+        print(f"Prefetch complete: {total} plants cached (profiles + characteristics).", file=sys.stderr)
 
     def prefetch_all(self, workers: int = 16, progress: bool = True) -> None:
         """Download and cache every plant's profile + characteristics.

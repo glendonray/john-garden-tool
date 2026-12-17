@@ -21,8 +21,8 @@ const state = {
   min_temperature_f: "",
   moisture_use: "",
   shade_tolerance: "",
-  sort_by: "common_name",
-  sort_dir: "asc",
+  sort_by: "planting_viability",
+  sort_dir: "desc",
   view_mode: VIEW_PREFS.view_mode === "grid" ? "grid" : "list",
   columns: [2, 3, 4, 5].includes(VIEW_PREFS.columns) ? VIEW_PREFS.columns : 3,
   per_page: [12, 24, 48, 96].includes(VIEW_PREFS.per_page) ? VIEW_PREFS.per_page : 24,
@@ -56,6 +56,20 @@ const DP_LABELS = {
   foliage_color: "Foliage color",
   lifespan: "Lifespan",
 };
+
+// Plants scoring at/above this are considered "viable to plant right now".
+const VIABLE_MIN = 60;
+
+function isViable(p) {
+  const v = p.planting_viability;
+  return !!(v && typeof v.score === "number" && v.score >= VIABLE_MIN);
+}
+
+function viableIcon(p) {
+  return isViable(p)
+    ? `<span class="material-symbols-outlined viable-icon" title="Viable to plant now" aria-label="Viable to plant now">potted_plant</span>`
+    : "";
+}
 
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
@@ -171,6 +185,17 @@ function syncViewControls() {
   applyView();
 }
 
+function syncSortLabels() {
+  const viab = state.sort_by === "planting_viability";
+  const dir = $("sort_dir");
+  if (dir && dir.options.length >= 2) {
+    dir.options[0].textContent = viab ? "Least viable first" : "A → Z";
+    dir.options[1].textContent = viab ? "Most viable first" : "Z → A";
+  }
+  if ($("sort_by")) $("sort_by").value = state.sort_by;
+  if (dir) dir.value = state.sort_dir;
+}
+
 function renderResults(plants, total) {
   const start = total === 0 ? 0 : (state.page - 1) * state.per_page + 1;
   const end = Math.min(state.page * state.per_page, total);
@@ -195,6 +220,7 @@ function renderResults(plants, total) {
         : `<div class="thumb thumb-placeholder">🌱</div>`;
       return `
         <li class="plant-card" data-symbol="${escapeHtml(p.symbol)}">
+          ${viableIcon(p)}
           ${thumb}
           <div class="plant-card-body">
             <h3>${escapeHtml(p.common_name || p.scientific_name)}</h3>
@@ -254,6 +280,32 @@ async function openDetail(symbol) {
   }
 }
 
+function renderViability(v) {
+  if (!v || typeof v !== "object" || v.score === undefined) return "";
+  const colors = {
+    Excellent: "#2f855a",
+    Good: "#2f855a",
+    Fair: "#b7791f",
+    Poor: "#c05621",
+    "Not recommended": "#c53030",
+  };
+  const color = colors[v.label] || "#718096";
+  const reasons = (v.reasons || []).map((r) => `<li>${escapeHtml(r)}</li>`).join("");
+  const weatherBits = [];
+  const w = v.weather || {};
+  if (w.current_temp_f != null) weatherBits.push(`now ${escapeHtml(String(w.current_temp_f))}°F`);
+  if (w.forecast_low_f != null) weatherBits.push(`${escapeHtml(String(w.forecast_low_f))}°F forecast low`);
+  return `
+    <div class="viability" style="border-left:4px solid ${color};background:${color}1a;margin:0 0 16px;padding:12px 14px;border-radius:8px;">
+      <div style="font-weight:700;font-size:1.05rem;color:${color};margin-bottom:4px;">
+        Planting viability now: ${escapeHtml(v.label)} (${v.score}/100)
+      </div>
+      ${weatherBits.length ? `<div class="api-hint" style="margin:0 0 6px;">${weatherBits.join(" · ")}</div>` : ""}
+      ${reasons ? `<ul style="margin:6px 0 0 18px;padding:0;font-size:.92rem;">${reasons}</ul>` : ""}
+    </div>
+  `;
+}
+
 function renderDetail(p) {
   const dp = p.data_points || {};
   const tags = [];
@@ -294,6 +346,7 @@ function renderDetail(p) {
     ${hero}
 
     <div class="section-head">Growing conditions & care data</div>
+    ${renderViability(dp.planting_viability)}
     ${dpCards ? `<div class="dp-grid">${dpCards}</div>` : "<p>No detailed data points available.</p>"}
 
     ${gallery}
@@ -337,6 +390,7 @@ function bind() {
   $("sort_by").addEventListener("change", (e) => {
     state.sort_by = e.target.value;
     state.page = 1;
+    syncSortLabels();
     search();
   });
   $("sort_dir").addEventListener("change", (e) => {
@@ -381,13 +435,14 @@ function bind() {
     state.min_temperature_f = "";
     state.moisture_use = "";
     state.shade_tolerance = "";
-    state.sort_by = "common_name";
-    state.sort_dir = "asc";
+    state.sort_by = "planting_viability";
+    state.sort_dir = "desc";
     state.page = 1;
-    ["q", "family", "growth_habit", "duration", "min_temperature_f", "moisture_use", "shade_tolerance", "sort_by", "sort_dir"].forEach((id) => {
+    ["q", "family", "growth_habit", "duration", "min_temperature_f", "moisture_use", "shade_tolerance"].forEach((id) => {
       $(id).value = "";
     });
     $("native").checked = false;
+    syncSortLabels();
     search();
   });
 
@@ -403,6 +458,7 @@ function bind() {
 async function init() {
   bind();
   syncViewControls();
+  syncSortLabels();
   await Promise.all([loadLocale(), loadFacets()]);
   await search();
 }

@@ -52,8 +52,8 @@ const state = {
   min_temperature_f: "",
   moisture_use: "",
   shade_tolerance: "",
-  sort_by: "common_name",
-  sort_dir: "asc",
+  sort_by: "planting_viability",
+  sort_dir: "desc",
   view_mode: VIEW_PREFS.view_mode === "grid" ? "grid" : "list",
   columns: [2, 3, 4, 5].includes(VIEW_PREFS.columns) ? VIEW_PREFS.columns : 3,
   per_page: [12, 24, 48, 96].includes(VIEW_PREFS.per_page) ? VIEW_PREFS.per_page : 24,
@@ -62,6 +62,26 @@ const state = {
 };
 
 let RESULTS = [];
+let WEATHER = null; // cached Open-Meteo snapshot (client-side)
+
+// Plants scoring at/above this are considered "viable to plant right now".
+const VIABLE_MIN = 60;
+
+function viabilityScore(p) {
+  const v = p.viability;
+  return v && typeof v.score === "number" ? v.score : null;
+}
+
+function isViable(p) {
+  const s = viabilityScore(p);
+  return s !== null && s >= VIABLE_MIN;
+}
+
+function viableIcon(p) {
+  return isViable(p)
+    ? `<span class="material-symbols-outlined viable-icon" title="Viable to plant now" aria-label="Viable to plant now">potted_plant</span>`
+    : "";
+}
 
 async function loadJSON(path) {
   const res = await fetch(path);
@@ -88,6 +108,8 @@ async function init() {
     fillSelect("shade_tolerance", facets.shade_tolerance);
     bind();
     syncViewControls();
+    syncSortLabels();
+    await loadWeatherForAll();
     search();
   } catch (e) {
     $("locale-badge").textContent = "Data failed to load";
@@ -131,6 +153,16 @@ function matches(p) {
 
 function sortPlants(list) {
   const key = state.sort_by;
+  if (key === "planting_viability") {
+    const descending = state.sort_dir === "desc";
+    return list.slice().sort((a, b) => {
+      const va = viabilityScore(a), vb = viabilityScore(b);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;   // plants without a score sort last
+      if (vb === null) return -1;
+      return descending ? (vb - va) : (va - vb);
+    });
+  }
   const dir = state.sort_dir === "desc" ? -1 : 1;
   const val = (p) => {
     const v =
@@ -218,6 +250,7 @@ function renderResults() {
         : `<div class="thumb thumb-placeholder">🌱</div>`;
       return `
         <li class="plant-card" data-symbol="${escapeHtml(p.symbol)}">
+          ${viableIcon(p)}
           ${thumb}
           <div class="plant-card-body">
             <h3>${escapeHtml(p.common_name || p.scientific_name)}</h3>
@@ -272,6 +305,7 @@ function openDetail(symbol) {
   if (!p) return;
   $("modal-body").innerHTML = renderDetail(p);
   $("modal").classList.remove("hidden");
+  loadViability(p);
 }
 
 function renderDetail(p) {
@@ -296,6 +330,7 @@ function renderDetail(p) {
     <div class="meta">${tags.join("")}</div>
 
     <div class="section-head">Growing conditions & care data</div>
+    <div id="viability-box"></div>
     ${dpCards ? `<div class="dp-grid">${dpCards}</div>` : "<p>No detailed data points available.</p>"}
 
     <div class="section-head">About this data</div>
@@ -306,6 +341,219 @@ function renderDetail(p) {
       — <a href="https://plants.usda.gov/home/plantProfile?symbol=${encodeURIComponent(p.symbol)}" target="_blank" rel="noopener">view full profile online</a>
     </p>
   `;
+}
+
+// ---- current weather + planting viability (computed client-side) ----
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+function seasonFactor(month, hemisphere) {
+  let m = month;
+  if (hemisphere === "south") m = ((m + 5) % 12) + 1;
+  if ([4, 5, 6, 9, 10].includes(m)) return 1.0;
+  if ([7, 8].includes(m)) return 0.7;
+  if ([3, 11].includes(m)) return 0.5;
+  return 0.0;
+}
+
+function seasonReason(month, factor) {
+  if (factor >= 1.0) return `Month ${month} is a good planting window (spring/fall).`;
+  if (factor >= 0.7) return `Month ${month} is midsummer — plantable but transplants face heat stress.`;
+  if (factor >= 0.5) return `Month ${month} is a shoulder season — frost is still possible.`;
+  return `Month ${month} is deep winter — not a planting season.`;
+}
+
+function frostThreshold(plantMin) {
+  if (plantMin <= 20) return plantMin + 5;
+  return Math.max(plantMin + 5, 32);
+}
+
+function daysUntil(mmdd, now) {
+  if (!mmdd) return null;
+  const parts = String(mmdd).split("-");
+  if (parts.length < 2) return null;
+  const m = parseInt(parts[0], 10);
+  const d = parseInt(parts[1], 10);
+  if (!Number.isFinite(m) || !Number.isFinite(d)) return null;
+  const target = new Date(now.getFullYear(), m - 1, d);
+  return Math.round((target - now) / 86400000);
+}
+
+function labelFor(score) {
+  if (score == null) return "Unknown";
+  if (score >= 80) return "Excellent";
+  if (score >= 60) return "Good";
+  if (score >= 40) return "Fair";
+  if (score >= 20) return "Poor";
+  return "Not recommended";
+}
+
+function normalizeWeather(raw) {
+  const daily = raw.daily || {};
+  const tmin = daily.temperature_2m_min || [];
+  const tmax = daily.temperature_2m_max || [];
+  const precip = daily.precipitation_sum || [];
+  const mins = tmin.filter((v) => v != null);
+  const maxs = tmax.filter((v) => v != null);
+  const pvals = precip.filter((v) => v != null);
+  return {
+    forecast_low_f: mins.length ? Math.min(...mins) : null,
+    forecast_high_f: maxs.length ? Math.max(...maxs) : null,
+    forecast_precipitation_in: pvals.length ? pvals.reduce((a, b) => a + b, 0) : null,
+    current: { temperature_f: (raw.current || {}).temperature_2m },
+  };
+}
+
+async function fetchWeather() {
+  if (WEATHER) return WEATHER;
+  if (!HP || HP.latitude == null || HP.longitude == null) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000); // fail fast if offline
+  try {
+    const params = new URLSearchParams({
+      latitude: String(HP.latitude),
+      longitude: String(HP.longitude),
+      current: "temperature_2m,precipitation,weather_code",
+      daily: "temperature_2m_max,temperature_2m_min,precipitation_sum",
+      forecast_days: "10",
+      temperature_unit: "fahrenheit",
+      precipitation_unit: "inch",
+      timezone: "auto",
+    });
+    const res = await fetch("https://api.open-meteo.com/v1/forecast?" + params.toString(), { signal: controller.signal });
+    if (!res.ok) return null;
+    const raw = await res.json();
+    WEATHER = normalizeWeather(raw);
+    return WEATHER;
+  } catch (e) {
+    return null; // offline / blocked: quietly omit viability
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function computeViability(dp, durations, weather, locale) {
+  if (!weather) return null;
+  const now = new Date();
+  const month = now.getMonth() + 1;
+  const hemisphere = (Number(locale.latitude || 0) < 0) ? "south" : "north";
+
+  const plantMin = parseFloat(dp.temperature_min_f);
+  const ffd = parseFloat(dp.frost_free_days_min);
+  const isAnnualLike = (durations || []).some((d) => /annual|biennial/.test(String(d).toLowerCase()));
+  const forecastLow = weather.forecast_low_f;
+  const daysToFrost = daysUntil(locale.average_first_frost_date, now);
+  const current = weather.current || {};
+
+  const reasons = [];
+  const season = seasonFactor(month, hemisphere);
+  reasons.push(seasonReason(month, season));
+
+  if (season <= 0) {
+    return {
+      score: 0,
+      label: labelFor(0),
+      reasons,
+      weather: { current_temp_f: current.temperature_f, forecast_low_f: forecastLow, forecast_high_f: weather.forecast_high_f },
+    };
+  }
+
+  let score = 100 * season;
+
+  if (!Number.isFinite(plantMin)) {
+    reasons.push("This plant's minimum temperature is not recorded, so frost safety was not assessed.");
+  } else if (forecastLow == null) {
+    reasons.push("Forecast low is unavailable, so frost safety was not assessed.");
+  } else {
+    const threshold = frostThreshold(plantMin);
+    const safety = clamp((forecastLow - threshold) / 5 + 1, 0, 1);
+    score -= 40 * (1 - safety);
+    if (safety >= 1) reasons.push(`Forecast low (${forecastLow.toFixed(0)}°F) stays safely above this plant's cold limit (${plantMin.toFixed(0)}°F).`);
+    else if (safety > 0) reasons.push(`Forecast low (${forecastLow.toFixed(0)}°F) is near this plant's cold limit (${plantMin.toFixed(0)}°F) — frost risk is marginal.`);
+    else reasons.push(`Forecast low (${forecastLow.toFixed(0)}°F) is at/below this plant's cold limit (${plantMin.toFixed(0)}°F) — frost would damage it.`);
+  }
+
+  if (!isAnnualLike) {
+    reasons.push("Perennial: it overwinters, so it does not need to mature before first frost.");
+  } else if (!Number.isFinite(ffd)) {
+    reasons.push("Frost-free-day requirement is not recorded, so time-to-maturity was not assessed.");
+  } else if (daysToFrost == null) {
+    reasons.push("Average first-frost date is not configured, so time-to-maturity was not assessed.");
+  } else {
+    const maturity = clamp(daysToFrost / ffd, 0, 1);
+    score -= 30 * (1 - maturity);
+    if (maturity >= 1) reasons.push(`About ${daysToFrost} days until the average first frost vs ${ffd.toFixed(0)} needed — enough time to mature.`);
+    else if (maturity > 0) reasons.push(`Only about ${daysToFrost} days until the average first frost vs ${ffd.toFixed(0)} needed — it may not mature in time.`);
+    else reasons.push(`The average first frost has already passed (${daysToFrost} days) — too late to mature this year.`);
+  }
+
+  return {
+    score: Math.round(clamp(score, 0, 100)),
+    label: labelFor(Math.round(clamp(score, 0, 100))),
+    reasons,
+    weather: { current_temp_f: current.temperature_f, forecast_low_f: forecastLow, forecast_high_f: weather.forecast_high_f },
+  };
+}
+
+function renderViability(v) {
+  if (!v || v.score === undefined) return "";
+  const colors = {
+    Excellent: "#2f855a",
+    Good: "#2f855a",
+    Fair: "#b7791f",
+    Poor: "#c05621",
+    "Not recommended": "#c53030",
+  };
+  const color = colors[v.label] || "#718096";
+  const reasons = (v.reasons || []).map((r) => `<li>${escapeHtml(r)}</li>`).join("");
+  const bits = [];
+  const w = v.weather || {};
+  if (w.current_temp_f != null) bits.push(`now ${escapeHtml(String(w.current_temp_f))}°F`);
+  if (w.forecast_low_f != null) bits.push(`${escapeHtml(String(w.forecast_low_f))}°F forecast low`);
+  return `
+    <div class="viability" style="border-left:4px solid ${color};background:${color}1a;margin:0 0 16px;padding:12px 14px;border-radius:8px;">
+      <div style="font-weight:700;font-size:1.05rem;color:${color};margin-bottom:4px;">
+        Planting viability now: ${escapeHtml(v.label)} (${v.score}/100)
+      </div>
+      ${bits.length ? `<div class="api-hint" style="margin:0 0 6px;">${bits.join(" · ")}</div>` : ""}
+      ${reasons ? `<ul style="margin:6px 0 0 18px;padding:0;font-size:.92rem;">${reasons}</ul>` : ""}
+    </div>
+  `;
+}
+
+async function loadViability(p) {
+  const box = $("viability-box");
+  if (!box) return;
+  try {
+    const w = await fetchWeather();
+    const v = computeViability(p.data_points || {}, p.durations || [], w, HP || {});
+    box.innerHTML = renderViability(v);
+  } catch (e) {
+    box.innerHTML = ""; // quietly omit if weather is unavailable
+  }
+}
+
+async function loadWeatherForAll() {
+  try {
+    const w = await fetchWeather();
+    if (!w) return;
+    for (const p of PLANTS) {
+      p.viability = computeViability(p.data_points || {}, p.durations || [], w, HP || {});
+    }
+  } catch (e) {
+    // Offline / weather unavailable: leave viability undefined (no icons, stable sort).
+  }
+}
+
+function syncSortLabels() {
+  const viab = state.sort_by === "planting_viability";
+  const dir = $("sort_dir");
+  if (dir && dir.options.length >= 2) {
+    dir.options[0].textContent = viab ? "Least viable first" : "A → Z";
+    dir.options[1].textContent = viab ? "Most viable first" : "Z → A";
+  }
+  if ($("sort_by")) $("sort_by").value = state.sort_by;
+  if (dir) dir.value = state.sort_dir;
 }
 
 function bind() {
@@ -329,6 +577,7 @@ function bind() {
   $("sort_by").addEventListener("change", (e) => {
     state.sort_by = e.target.value;
     state.page = 1;
+    syncSortLabels();
     search();
   });
   $("sort_dir").addEventListener("change", (e) => {
@@ -373,11 +622,12 @@ function bind() {
     state.min_temperature_f = "";
     state.moisture_use = "";
     state.shade_tolerance = "";
-    state.sort_by = "common_name";
-    state.sort_dir = "asc";
+    state.sort_by = "planting_viability";
+    state.sort_dir = "desc";
     state.page = 1;
-    ["q", "family", "growth_habit", "duration", "min_temperature_f", "moisture_use", "shade_tolerance", "sort_by", "sort_dir"].forEach((id) => $(id).value = "");
+    ["q", "family", "growth_habit", "duration", "min_temperature_f", "moisture_use", "shade_tolerance"].forEach((id) => $(id).value = "");
     $("native").checked = false;
+    syncSortLabels();
     search();
   });
 

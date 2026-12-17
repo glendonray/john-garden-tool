@@ -15,16 +15,22 @@ Built for: **Hillsdale County, Michigan** (USDA Hardiness Zone **5b / 6a**).
   **native status**.
 - **Growing-condition filters** — find plants that survive zone 5b winters
   (minimum temperature), match a moisture level, or a shade tolerance.
-- **Sort** by common name, scientific name, family, or symbol.
+- **Sort** by planting viability (the default), common name, scientific name,
+  family, or symbol. Viable plants get a glowing potted-plant badge on their card.
 - **Learn** — every plant has a rich profile with 20+ curated "data points"
   (see below), plus a link to its full USDA profile.
+- **Plant now?** — every plant also gets a live `planting_viability` score
+  (0–100 + label) computed from *current weather* and its growing conditions,
+  so John can see what's worth planting today.
 - **REST API** — query any plant's data points programmatically.
 
 ## Data source
 
-All data comes from the **USDA PLANTS Database** — the U.S. Department of
+Plant data comes from the **USDA PLANTS Database** — the U.S. Department of
 Agriculture's (Natural Resources Conservation Service) authoritative plant
-database. It is public, credible, and government-maintained.
+database. It is public, credible, and government-maintained. The
+`planting_viability` data point additionally uses **current weather** from
+[Open-Meteo](https://open-meteo.com) (a free, API-key-free weather service).
 
 - Site: <https://plants.usda.gov>
 - API: `https://plantsservices.sc.egov.usda.gov/api/`
@@ -45,6 +51,7 @@ database. It is public, credible, and government-maintained.
 | `growth_rate`, `height_mature_ft`, `lifespan` | Growth characteristics |
 | `active_growth_period`, `bloom_period`, `fruit_seed_period_begin`/`end` | **Seasonality / grow cycles** |
 | `flower_color`, `foliage_color` | Appearance |
+| `planting_viability` | **Computed** 0–100 score + label (Not recommended → Excellent) for how viable it is to plant this plant *right now*, based on current weather (Open-Meteo) vs the plant's cold tolerance, season, and — for annuals — remaining frost-free days |
 
 ## Quick start
 
@@ -118,6 +125,7 @@ Base URL: `http://127.0.0.1:8000`
 | `GET /api/plants/{symbol}` | Full plant detail including `data_points` |
 | `GET /api/facets` | Available filter options |
 | `GET /api/reference/datapoints` | Data-point reference |
+| `GET /api/weather` | Current weather + 10-day forecast snapshot (powers `planting_viability`) |
 
 ### Examples
 

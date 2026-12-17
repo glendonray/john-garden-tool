@@ -34,7 +34,7 @@ client = USDAClient(
     CONFIG["usda_api"]["base_url"],
     image_library_url=CONFIG["usda_api"]["image_library_url"],
 )
-engine = PlantEngine(client, CONFIG["locale"])
+engine = PlantEngine(client, CONFIG["locale"], CONFIG.get("weather"))
 
 # Warm the catalog at startup (loads/caches the 2186-plant catalog).
 print("Loading USDA plant catalog (first run may take ~15s while it caches)...")
@@ -81,6 +81,8 @@ class Handler(BaseHTTPRequestHandler):
                 status, body, ctype = self._handle_facets()
             elif path == "/api/reference/datapoints":
                 status, body, ctype = self._handle_datapoint_reference()
+            elif path == "/api/weather":
+                status, body, ctype = self._handle_weather()
             else:
                 status, body, ctype = self._handle_static(path)
         except Exception as e:  # noqa: BLE001
@@ -129,6 +131,7 @@ class Handler(BaseHTTPRequestHandler):
             shade_tolerance=qs.get("shade_tolerance", [None])[0],
             sort_by=qs.get("sort_by", ["common_name"])[0],
             sort_dir=qs.get("sort_dir", ["asc"])[0],
+            include_viability=True,
         )
         limit = _parse_int(qs.get("limit", [None])[0])
         if limit and limit > 0:
@@ -158,6 +161,7 @@ class Handler(BaseHTTPRequestHandler):
             shade_tolerance=g("shade_tolerance"),
             sort_by=g("sort_by", "common_name"),
             sort_dir=g("sort_dir", "asc"),
+            include_viability=True,
         )
         total = len(plants)
         limit = _parse_int(g("limit"))
@@ -174,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
         p = engine.by_symbol(symbol)
         if p is None:
             return _json({"error": f"plant symbol '{symbol}' not found"}, 404)
-        return _json(p.to_detail(client))
+        return _json(p.to_detail(client, viability=engine.viability_for(p)))
 
     def _handle_facets(self):
         return _json({
@@ -183,8 +187,14 @@ class Handler(BaseHTTPRequestHandler):
             "durations": engine.unique_durations(),
             "moisture_use": ["Low", "Medium", "High"],
             "shade_tolerance": ["Low", "Medium", "High"],
-            "sort_fields": ["common_name", "scientific_name", "family", "symbol"],
+            "sort_fields": ["common_name", "scientific_name", "family", "symbol", "planting_viability"],
         })
+
+    def _handle_weather(self):
+        weather = engine.get_weather()
+        if weather is None:
+            return _json({"error": "weather unavailable (offline or provider error)"}, 503)
+        return _json(weather)
 
     def _handle_datapoint_reference(self):
         from plant_engine import DATA_POINT_KEYS, DATA_POINT_GUIDE
@@ -193,6 +203,7 @@ class Handler(BaseHTTPRequestHandler):
             "data_points": {
                 k: v for k, v in DATA_POINT_KEYS.items()
             },
+            "computed_data_points": ["planting_viability"],
             "guide": DATA_POINT_GUIDE,
             "example": "/api/plants/ACSA3 -> .data_points",
         })

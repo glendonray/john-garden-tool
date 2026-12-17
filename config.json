@@ -10,7 +10,9 @@
     "usda_zone_min_temp_f": -15,
     "usda_zone_max_temp_f": -5,
     "average_last_frost": "mid-May",
+    "average_last_frost_date": "05-15",
     "average_first_frost": "late September / early October",
+    "average_first_frost_date": "09-25",
     "growing_season_days": "~140-160",
     "annual_precipitation_inches": "~34",
     "soil_notes": "Predominantly loam / clay loam (glacial till)"
@@ -25,5 +27,11 @@
   "server": {
     "host": "127.0.0.1",
     "port": 8000
+  },
+  "weather": {
+    "provider": "open-meteo",
+    "forecast_days": 10,
+    "cache_ttl_seconds": 1800,
+    "timeout": 8
   }
 }

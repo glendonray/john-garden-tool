@@ -12,9 +12,9 @@ Four tools give an agent full visibility into the tool:
 
 | Tool | What it returns |
 |------|-----------------|
-| `garden_info` | The property's location, USDA zone, frost dates, precipitation, soil |
+| `garden_info` | The property's location, USDA zone, frost dates, precipitation, soil, **plus the current weather snapshot** |
 | `search_plants` | Search/filter the 2,186-plant catalog (hardiness, moisture, shade, native, …) |
-| `get_plant` | One plant's full profile + all growing-condition/care data points |
+| `get_plant` | One plant's full profile + all growing-condition/care data points, **including a live `planting_viability` score for right now** |
 | `list_data_points` | A guide explaining each data point and how to use it for planting & care |
 
 Agent guidance (how to answer "what should I plant" and care/maintenance
