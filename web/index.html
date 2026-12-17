@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Garden Tool — Plants for Hillsdale, MI</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div>
+        <h1>🌱 Garden Tool</h1>
+        <p class="subtitle">Find, filter, and learn about plants that thrive on your property</p>
+      </div>
+      <div class="locale-badge" id="locale-badge">Loading locale…</div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Sidebar: filters -->
+    <aside class="sidebar">
+      <h2>Filters</h2>
+
+      <label class="field">
+        <span class="label">Search</span>
+        <input type="text" id="q" placeholder="name, family, symbol…" />
+      </label>
+
+      <label class="field">
+        <span class="label">Family</span>
+        <select id="family"><option value="">All families</option></select>
+      </label>
+
+      <label class="field">
+        <span class="label">Growth habit</span>
+        <select id="growth_habit"><option value="">Any habit</option></select>
+      </label>
+
+      <label class="field">
+        <span class="label">Lifecycle</span>
+        <select id="duration"><option value="">Any duration</option></select>
+      </label>
+
+      <div class="field checkbox-field">
+        <label>
+          <input type="checkbox" id="native" />
+          <span>Native to the USA only</span>
+        </label>
+      </div>
+
+      <details class="field advanced">
+        <summary>Growing conditions</summary>
+        <label class="field">
+          <span class="label">Survives winter ≥ (min temp °F)</span>
+          <select id="min_temperature_f">
+            <option value="">Any</option>
+            <option value="-10">−10 °F (Zone 6a)</option>
+            <option value="-15">−15 °F (Zone 5b)</option>
+            <option value="-20">−20 °F or colder</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="label">Moisture use</span>
+          <select id="moisture_use"><option value="">Any</option></select>
+        </label>
+        <label class="field">
+          <span class="label" title="Low = full sun, High = grows in shade">Shade tolerance (Low = full sun)</span>
+          <select id="shade_tolerance"><option value="">Any</option></select>
+        </label>
+      </details>
+
+      <button class="reset" id="reset">Reset filters</button>
+    </aside>
+
+    <!-- Main content -->
+    <section class="content">
+      <div class="toolbar">
+        <div class="result-count" id="result-count">Loading plants…</div>
+        <label class="sort">
+          <span>Sort by</span>
+          <select id="sort_by">
+            <option value="common_name">Common name</option>
+            <option value="scientific_name">Scientific name</option>
+            <option value="family">Family</option>
+            <option value="symbol">Symbol</option>
+          </select>
+          <select id="sort_dir">
+            <option value="asc">A → Z</option>
+            <option value="desc">Z → A</option>
+          </select>
+        </label>
+      </div>
+
+      <ul class="plant-list" id="plant-list"></ul>
+    </section>
+  </main>
+
+  <!-- Plant detail modal -->
+  <div class="modal-backdrop hidden" id="modal">
+    <div class="modal">
+      <button class="close" id="modal-close">&times;</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <p>
+      Data sourced from the <strong>USDA PLANTS Database</strong>
+      (U.S. Department of Agriculture, Natural Resources Conservation Service) —
+      <a href="https://plants.usda.gov" target="_blank" rel="noopener">plants.usda.gov</a>.
+    </p>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

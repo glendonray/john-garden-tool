@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local data cache (downloaded from USDA)
+data/cache/
+*.db
+
+# OS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
