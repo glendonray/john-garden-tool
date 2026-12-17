@@ -4,7 +4,7 @@
 plants will grow on your property, with an API for querying specific
 growing-condition data points (temperature, moisture, sunlight, seasonality, and more).
 
-Built for: **11780 Grass Lake Rd, Hillsdale, MI 49242** (USDA Hardiness Zone **5b / 6a**).
+Built for: **Hillsdale County, Michigan** (USDA Hardiness Zone **5b / 6a**).
 
 ---
 
@@ -13,7 +13,7 @@ Built for: **11780 Grass Lake Rd, Hillsdale, MI 49242** (USDA Hardiness Zone **5
 - **Search & filter** a catalog of **2,186 plants** by name, family, growth habit
   (tree/shrub/forb/vine…), lifecycle (annual/perennial/biennial), and
   **native status**.
-- **Growing-condition filters** — find plants that survive Hillsdale winters
+- **Growing-condition filters** — find plants that survive zone 5b winters
   (minimum temperature), match a moisture level, or a shade tolerance.
 - **Sort** by common name, scientific name, family, or symbol.
 - **Learn** — every plant has a rich profile with 20+ curated "data points"
@@ -65,6 +65,37 @@ Then open **<http://127.0.0.1:8000>** in your browser.
 > shade) will trigger a one-time download on first use (~2–4 minutes) and be
 > instant afterward. Basic search/filter/sort works immediately.
 
+## Hosting on a GitHub Page (static site)
+
+The same tool can be published as a **fully static** site on GitHub Pages —
+no server, no API, no backend. It ships a pre-bundled JSON snapshot of the
+data, so everything runs in the browser.
+
+### 1. Generate the static bundle
+
+```bash
+python3 app.py --prefetch     # (once) downloads & caches plant data
+python3 generate_static.py    # writes trimmed JSON into docs/data/
+```
+
+### 2. Enable GitHub Pages
+
+In the repo, go to **Settings → Pages** and set **Source** to
+**"Deploy from a branch"** → branch **`main`** → folder **`/docs`**.
+
+The site is then available at `https://<user>.github.io/<repo>/`.
+
+### What's static
+
+- `docs/index.html` — the search/filter/sort UI (all logic in the browser)
+- `docs/static.js` — client-side filter/sort engine
+- `docs/data/plants.json` — the full catalog + data points (~2 MB)
+- `docs/data/facets.json`, `docs/data/locale.json` — filter options & location
+
+> The committed data contains **no personal information** — only the public
+> USDA plant data and a generic location label ("Hillsdale County, Michigan").
+> To refresh the snapshot, re-run `generate_static.py` and commit.
+
 ## API
 
 Base URL: `http://127.0.0.1:8000`
@@ -106,18 +137,30 @@ The `data_points` object (e.g. `temperature_min_f`, `shade_tolerance`,
 app.py              # HTTP server + REST API (stdlib only)
 usda_client.py      # USDA API client (stdlib only)
 plant_engine.py     # data model + search/filter/sort engine
+generate_static.py  # builds the static data bundle for GitHub Pages
 config.json         # locale + server configuration
-web/                # the browser UI (HTML/CSS/JS)
+web/                # local (server-powered) browser UI
   index.html
   style.css
   app.js
+docs/               # GitHub Pages static site
+  index.html        # static search/filter/sort UI (no server)
+  static.js         # client-side filter/sort engine
+  style.css
+  data/             # pre-bundled plant data (committed)
+    plants.json
+    facets.json
+    locale.json
+  .nojekyll
 data/cache/         # on-disk cache (auto-populated, gitignored)
 ```
 
 ## Customizing the location
 
 Edit `config.json` → `locale` to point at a different property. The USDA zone
-and climate notes drive the "plants that can grow here" filters.
+and climate notes drive the "plants that can grow here" filters. (The committed
+files intentionally contain **no street address / PII** — only a general
+location label and USDA zone.)
 
 ---
 
