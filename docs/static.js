@@ -34,6 +34,15 @@ const DP_LABELS = {
   lifespan: "Lifespan",
 };
 
+// Persist layout preferences (view mode, columns, page size) across visits.
+const VIEW_PREFS = (() => {
+  try {
+    return JSON.parse(localStorage.getItem("garden.view")) || {};
+  } catch (e) {
+    return {};
+  }
+})();
+
 const state = {
   q: "",
   family: "",
@@ -45,7 +54,14 @@ const state = {
   shade_tolerance: "",
   sort_by: "common_name",
   sort_dir: "asc",
+  view_mode: VIEW_PREFS.view_mode === "grid" ? "grid" : "list",
+  columns: [2, 3, 4, 5].includes(VIEW_PREFS.columns) ? VIEW_PREFS.columns : 3,
+  per_page: [12, 24, 48, 96].includes(VIEW_PREFS.per_page) ? VIEW_PREFS.per_page : 24,
+  page: 1,
+  total: 0,
 };
+
+let RESULTS = [];
 
 async function loadJSON(path) {
   const res = await fetch(path);
@@ -71,6 +87,7 @@ async function init() {
     fillSelect("moisture_use", facets.moisture_use);
     fillSelect("shade_tolerance", facets.shade_tolerance);
     bind();
+    syncViewControls();
     search();
   } catch (e) {
     $("locale-badge").textContent = "Data failed to load";
@@ -130,45 +147,123 @@ function sortPlants(list) {
 }
 
 function search() {
-  const filtered = sortPlants(PLANTS.filter(matches));
-  renderResults(filtered);
+  RESULTS = sortPlants(PLANTS.filter(matches));
+  state.total = RESULTS.length;
+  state.page = Math.min(state.page, Math.max(1, Math.ceil(state.total / state.per_page)));
+  renderResults();
+  renderPagination();
 }
 
 function escapeHtml(s) {
   return (s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
-function renderResults(list) {
-  $("result-count").textContent =
-    list.length === 1 ? "1 plant" : `${list.length} plants matching your filters`;
+function applyView() {
   const el = $("plant-list");
-  if (!list.length) {
+  el.classList.remove("list", "grid", "cols-2", "cols-3", "cols-4", "cols-5");
+  el.classList.add(state.view_mode);
+  if (state.view_mode === "grid") el.classList.add(`cols-${state.columns}`);
+}
+
+function saveViewPrefs() {
+  try {
+    localStorage.setItem("garden.view", JSON.stringify({
+      view_mode: state.view_mode,
+      columns: state.columns,
+      per_page: state.per_page,
+    }));
+  } catch (e) { /* storage unavailable — ignore */ }
+}
+
+function setView(mode) {
+  state.view_mode = mode === "grid" ? "grid" : "list";
+  syncViewControls();
+  saveViewPrefs();
+}
+
+function syncViewControls() {
+  $("view-list").classList.toggle("active", state.view_mode === "list");
+  $("view-grid").classList.toggle("active", state.view_mode === "grid");
+  $("view-list").setAttribute("aria-pressed", String(state.view_mode === "list"));
+  $("view-grid").setAttribute("aria-pressed", String(state.view_mode === "grid"));
+  $("columns").value = String(state.columns);
+  $("per_page").value = String(state.per_page);
+  $("columns").disabled = state.view_mode === "list";
+  applyView();
+}
+
+function renderResults() {
+  const total = RESULTS.length;
+  const start = total === 0 ? 0 : (state.page - 1) * state.per_page + 1;
+  const end = Math.min(state.page * state.per_page, total);
+  const range = total === 0 ? "" : ` · showing ${start}–${end}`;
+  $("result-count").textContent =
+    total === 1 ? "1 plant" : `${total} plants matching your filters${range}`;
+  applyView();
+  const el = $("plant-list");
+  const pageItems = RESULTS.slice((state.page - 1) * state.per_page, state.page * state.per_page);
+  if (!pageItems.length) {
     el.innerHTML = `<li class="empty">No plants match these filters. Try broadening your search.</li>`;
     return;
   }
-  // limit displayed results for performance
-  const display = list.slice(0, 300);
-  if (list.length > display.length) {
-    $("result-count").textContent =
-      `${list.length} plants matching (showing first ${display.length} — refine your filters to see more)`;
-  }
-  el.innerHTML = display
+  el.innerHTML = pageItems
     .map((p) => {
       const tags = [];
       if (p.family) tags.push(`<span class="tag family">${escapeHtml(p.family)}</span>`);
       if (p.is_native) tags.push(`<span class="tag native">Native</span>`);
       (p.growth_habits || []).forEach((h) => tags.push(`<span class="tag">${escapeHtml(h)}</span>`));
+      const thumb = p.profile_image_url
+        ? `<img class="thumb" src="${escapeHtml(p.profile_image_url)}" alt="" loading="lazy">`
+        : `<div class="thumb thumb-placeholder">🌱</div>`;
       return `
         <li class="plant-card" data-symbol="${escapeHtml(p.symbol)}">
-          <h3>${escapeHtml(p.common_name || p.scientific_name)}</h3>
-          <div class="sci">${escapeHtml(p.scientific_name)}</div>
-          <div class="meta">${tags.join("")}</div>
+          ${thumb}
+          <div class="plant-card-body">
+            <h3>${escapeHtml(p.common_name || p.scientific_name)}</h3>
+            <div class="sci">${escapeHtml(p.scientific_name)}</div>
+            <div class="meta">${tags.join("")}</div>
+          </div>
         </li>`;
     })
     .join("");
   el.querySelectorAll(".plant-card").forEach((card) => {
     card.addEventListener("click", () => openDetail(card.dataset.symbol));
   });
+}
+
+function paginationItems(page, totalPages) {
+  const items = [];
+  if (totalPages <= 7) {
+    for (let i = 1; i <= totalPages; i++) items.push(i);
+    return items;
+  }
+  items.push(1);
+  if (page > 3) items.push("…");
+  for (let i = Math.max(2, page - 1); i <= Math.min(totalPages - 1, page + 1); i++) items.push(i);
+  if (page < totalPages - 2) items.push("…");
+  items.push(totalPages);
+  return items;
+}
+
+function renderPagination() {
+  const nav = $("pagination");
+  const totalPages = Math.max(1, Math.ceil(state.total / state.per_page));
+  if (state.total <= state.per_page) {
+    nav.innerHTML = "";
+    return;
+  }
+  const page = state.page;
+  let html = `<button class="page-btn" data-page="${page - 1}" ${page === 1 ? "disabled" : ""} aria-label="Previous page">‹ Prev</button>`;
+  for (const item of paginationItems(page, totalPages)) {
+    if (item === "…") {
+      html += `<span class="page-ellipsis">…</span>`;
+    } else {
+      html += `<button class="page-btn${item === page ? " active" : ""}" data-page="${item}" aria-current="${item === page ? "page" : "false"}">${item}</button>`;
+    }
+  }
+  html += `<button class="page-btn" data-page="${page + 1}" ${page === totalPages ? "disabled" : ""} aria-label="Next page">Next ›</button>`;
+  html += `<span class="page-info">${state.total} total</span>`;
+  nav.innerHTML = html;
 }
 
 function openDetail(symbol) {
@@ -216,6 +311,7 @@ function bind() {
   const sync = (el, key) => {
     el.addEventListener("input", () => {
       state[key] = el.type === "checkbox" ? el.checked : el.value;
+      state.page = 1;
       search();
     });
   };
@@ -229,16 +325,56 @@ function bind() {
   sync($("moisture_use"), "moisture_use");
   sync($("shade_tolerance"), "shade_tolerance");
 
-  $("sort_by").addEventListener("change", (e) => { state.sort_by = e.target.value; search(); });
-  $("sort_dir").addEventListener("change", (e) => { state.sort_dir = e.target.value; search(); });
+  $("sort_by").addEventListener("change", (e) => {
+    state.sort_by = e.target.value;
+    state.page = 1;
+    search();
+  });
+  $("sort_dir").addEventListener("change", (e) => {
+    state.sort_dir = e.target.value;
+    state.page = 1;
+    search();
+  });
+
+  $("view-list").addEventListener("click", () => setView("list"));
+  $("view-grid").addEventListener("click", () => setView("grid"));
+
+  $("columns").addEventListener("change", (e) => {
+    state.columns = parseInt(e.target.value, 10) || 3;
+    applyView();
+    saveViewPrefs();
+  });
+
+  $("per_page").addEventListener("change", (e) => {
+    state.per_page = parseInt(e.target.value, 10) || 24;
+    state.page = 1;
+    saveViewPrefs();
+    search();
+  });
+
+  $("pagination").addEventListener("click", (e) => {
+    const btn = e.target.closest(".page-btn[data-page]");
+    if (!btn || btn.disabled) return;
+    const target = parseInt(btn.dataset.page, 10);
+    const totalPages = Math.max(1, Math.ceil(state.total / state.per_page));
+    if (target < 1 || target > totalPages || target === state.page) return;
+    state.page = target;
+    search();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
 
   $("reset").addEventListener("click", () => {
-    Object.keys(state).forEach((k) => {
-      if (typeof state[k] === "boolean") state[k] = false;
-      else state[k] = "";
-    });
+    state.q = "";
+    state.family = "";
+    state.growth_habit = "";
+    state.duration = "";
+    state.native = false;
+    state.min_temperature_f = "";
+    state.moisture_use = "";
+    state.shade_tolerance = "";
     state.sort_by = "common_name";
     state.sort_dir = "asc";
+    state.page = 1;
     ["q", "family", "growth_habit", "duration", "min_temperature_f", "moisture_use", "shade_tolerance", "sort_by", "sort_dir"].forEach((id) => $(id).value = "");
     $("native").checked = false;
     search();

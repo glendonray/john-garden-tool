@@ -77,6 +77,30 @@
     <section class="content">
       <div class="toolbar">
         <div class="result-count" id="result-count">Loading plants…</div>
+        <div class="toolbar-controls">
+          <div class="view-toggle" role="group" aria-label="View mode">
+            <button class="view-btn active" id="view-list" type="button" aria-pressed="true" title="List view">☰ List</button>
+            <button class="view-btn" id="view-grid" type="button" aria-pressed="false" title="Grid view">▦ Grid</button>
+          </div>
+          <label class="mini">
+            <span>Columns</span>
+            <select id="columns">
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+          <label class="mini">
+            <span>Per page</span>
+            <select id="per_page">
+              <option value="12">12</option>
+              <option value="24" selected>24</option>
+              <option value="48">48</option>
+              <option value="96">96</option>
+            </select>
+          </label>
+        </div>
         <label class="sort">
           <span>Sort by</span>
           <select id="sort_by">
@@ -92,7 +116,9 @@
         </label>
       </div>
 
-      <ul class="plant-list" id="plant-list"></ul>
+      <ul class="plant-list list" id="plant-list"></ul>
+
+      <nav class="pagination" id="pagination" aria-label="Results pagination"></nav>
     </section>
   </main>
 

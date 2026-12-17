@@ -3,6 +3,15 @@
 
 const $ = (id) => document.getElementById(id);
 
+// Persist layout preferences (view mode, columns, page size) across visits.
+const VIEW_PREFS = (() => {
+  try {
+    return JSON.parse(localStorage.getItem("garden.view")) || {};
+  } catch (e) {
+    return {};
+  }
+})();
+
 const state = {
   q: "",
   family: "",
@@ -14,6 +23,11 @@ const state = {
   shade_tolerance: "",
   sort_by: "common_name",
   sort_dir: "asc",
+  view_mode: VIEW_PREFS.view_mode === "grid" ? "grid" : "list",
+  columns: [2, 3, 4, 5].includes(VIEW_PREFS.columns) ? VIEW_PREFS.columns : 3,
+  per_page: [12, 24, 48, 96].includes(VIEW_PREFS.per_page) ? VIEW_PREFS.per_page : 24,
+  page: 1,
+  total: 0,
 };
 
 const DP_LABELS = {
@@ -101,17 +115,21 @@ function buildQuery() {
   if (state.shade_tolerance) params.set("shade_tolerance", state.shade_tolerance);
   params.set("sort_by", state.sort_by);
   params.set("sort_dir", state.sort_dir);
-  params.set("limit", "200");
+  params.set("limit", String(state.per_page));
+  params.set("offset", String((state.page - 1) * state.per_page));
   return params.toString();
 }
 
 async function search() {
   try {
     const data = await api("/api/plants/search?" + buildQuery());
+    state.total = data.total;
     renderResults(data.results, data.total);
+    renderPagination();
   } catch (e) {
     $("result-count").textContent = "Error: " + e.message;
     $("plant-list").innerHTML = "";
+    $("pagination").innerHTML = "";
   }
 }
 
@@ -119,9 +137,47 @@ function escapeHtml(s) {
   return (s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
+function applyView() {
+  const list = $("plant-list");
+  list.classList.remove("list", "grid", "cols-2", "cols-3", "cols-4", "cols-5");
+  list.classList.add(state.view_mode);
+  if (state.view_mode === "grid") list.classList.add(`cols-${state.columns}`);
+}
+
+function saveViewPrefs() {
+  try {
+    localStorage.setItem("garden.view", JSON.stringify({
+      view_mode: state.view_mode,
+      columns: state.columns,
+      per_page: state.per_page,
+    }));
+  } catch (e) { /* storage unavailable — ignore */ }
+}
+
+function setView(mode) {
+  state.view_mode = mode === "grid" ? "grid" : "list";
+  syncViewControls();
+  saveViewPrefs();
+}
+
+function syncViewControls() {
+  $("view-list").classList.toggle("active", state.view_mode === "list");
+  $("view-grid").classList.toggle("active", state.view_mode === "grid");
+  $("view-list").setAttribute("aria-pressed", String(state.view_mode === "list"));
+  $("view-grid").setAttribute("aria-pressed", String(state.view_mode === "grid"));
+  $("columns").value = String(state.columns);
+  $("per_page").value = String(state.per_page);
+  $("columns").disabled = state.view_mode === "list";
+  applyView();
+}
+
 function renderResults(plants, total) {
+  const start = total === 0 ? 0 : (state.page - 1) * state.per_page + 1;
+  const end = Math.min(state.page * state.per_page, total);
+  const range = total === 0 ? "" : ` · showing ${start}–${end}`;
   $("result-count").textContent =
-    total === 1 ? "1 plant" : `${total} plants matching your filters`;
+    total === 1 ? "1 plant" : `${total} plants matching your filters${range}`;
+  applyView();
   const list = $("plant-list");
   if (!plants.length) {
     list.innerHTML = `<li class="empty">No plants match these filters. Try broadening your search.</li>`;
@@ -150,6 +206,41 @@ function renderResults(plants, total) {
   list.querySelectorAll(".plant-card").forEach((card) => {
     card.addEventListener("click", () => openDetail(card.dataset.symbol));
   });
+}
+
+function paginationItems(page, totalPages) {
+  const items = [];
+  if (totalPages <= 7) {
+    for (let i = 1; i <= totalPages; i++) items.push(i);
+    return items;
+  }
+  items.push(1);
+  if (page > 3) items.push("…");
+  for (let i = Math.max(2, page - 1); i <= Math.min(totalPages - 1, page + 1); i++) items.push(i);
+  if (page < totalPages - 2) items.push("…");
+  items.push(totalPages);
+  return items;
+}
+
+function renderPagination() {
+  const nav = $("pagination");
+  const totalPages = Math.max(1, Math.ceil(state.total / state.per_page));
+  if (state.total <= state.per_page) {
+    nav.innerHTML = "";
+    return;
+  }
+  const page = state.page;
+  let html = `<button class="page-btn" data-page="${page - 1}" ${page === 1 ? "disabled" : ""} aria-label="Previous page">‹ Prev</button>`;
+  for (const item of paginationItems(page, totalPages)) {
+    if (item === "…") {
+      html += `<span class="page-ellipsis">…</span>`;
+    } else {
+      html += `<button class="page-btn${item === page ? " active" : ""}" data-page="${item}" aria-current="${item === page ? "page" : "false"}">${item}</button>`;
+    }
+  }
+  html += `<button class="page-btn" data-page="${page + 1}" ${page === totalPages ? "disabled" : ""} aria-label="Next page">Next ›</button>`;
+  html += `<span class="page-info">${state.total} total</span>`;
+  nav.innerHTML = html;
 }
 
 async function openDetail(symbol) {
@@ -228,6 +319,7 @@ function bind() {
   const sync = (el, key) => {
     el.addEventListener("input", () => {
       state[key] = el.type === "checkbox" ? el.checked : el.value;
+      state.page = 1;
       search();
     });
   };
@@ -243,20 +335,54 @@ function bind() {
 
   $("sort_by").addEventListener("change", (e) => {
     state.sort_by = e.target.value;
+    state.page = 1;
     search();
   });
   $("sort_dir").addEventListener("change", (e) => {
     state.sort_dir = e.target.value;
+    state.page = 1;
     search();
   });
 
+  $("view-list").addEventListener("click", () => setView("list"));
+  $("view-grid").addEventListener("click", () => setView("grid"));
+
+  $("columns").addEventListener("change", (e) => {
+    state.columns = parseInt(e.target.value, 10) || 3;
+    applyView();
+    saveViewPrefs();
+  });
+
+  $("per_page").addEventListener("change", (e) => {
+    state.per_page = parseInt(e.target.value, 10) || 24;
+    state.page = 1;
+    saveViewPrefs();
+    search();
+  });
+
+  $("pagination").addEventListener("click", (e) => {
+    const btn = e.target.closest(".page-btn[data-page]");
+    if (!btn || btn.disabled) return;
+    const target = parseInt(btn.dataset.page, 10);
+    const totalPages = Math.max(1, Math.ceil(state.total / state.per_page));
+    if (target < 1 || target > totalPages || target === state.page) return;
+    state.page = target;
+    search();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
   $("reset").addEventListener("click", () => {
-    Object.keys(state).forEach((k) => {
-      if (typeof state[k] === "boolean") state[k] = false;
-      else state[k] = "";
-    });
+    state.q = "";
+    state.family = "";
+    state.growth_habit = "";
+    state.duration = "";
+    state.native = false;
+    state.min_temperature_f = "";
+    state.moisture_use = "";
+    state.shade_tolerance = "";
     state.sort_by = "common_name";
     state.sort_dir = "asc";
+    state.page = 1;
     ["q", "family", "growth_habit", "duration", "min_temperature_f", "moisture_use", "shade_tolerance", "sort_by", "sort_dir"].forEach((id) => {
       $(id).value = "";
     });
@@ -275,6 +401,7 @@ function bind() {
 
 async function init() {
   bind();
+  syncViewControls();
   await Promise.all([loadLocale(), loadFacets()]);
   await search();
 }
